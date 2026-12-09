@@ -180,7 +180,8 @@ message should take its text in one string argument, so an edit before approval 
 
 The Agent's `@callable()` methods (`connectBusiness`, `businessStatus`, `listApprovals`,
 `approve`, `reject`) are open to a websocket client on `/agents/brain-agent/owner`, behind the
-owner login.
+owner login. The OAuth callback alone skips the login, so sign-in can finish on
+a phone that isn't logged in here; the SDK rejects any callback it didn't start.
 
 ## Extending it
 

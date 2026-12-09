@@ -128,9 +128,9 @@ describe("web app", () => {
     const cookie = `fb_session=${await issueSession(env)}`;
     const get = (path: string, headers: Record<string, string> = {}) =>
       app.request(path, { headers }, env);
-    expect((await get("/agents/brain-agent/owner/callback")).headers.get("location")).toBe(
-      "/login",
-    );
+    expect((await get("/agents/brain-agent/owner")).headers.get("location")).toBe("/login");
+    // The OAuth callback skips the login (the SDK checks its state); no Agent bound here: 404.
+    expect((await get("/agents/brain-agent/owner/callback?code=x&state=y")).status).toBe(404);
     expect((await get("/agents/brain-agent/someone", { cookie })).status).toBe(404);
     const ws = await get("/agents/brain-agent/owner", {
       cookie,

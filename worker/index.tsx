@@ -183,6 +183,14 @@ app.post("/logout", (c) => {
   return c.redirect("/login");
 });
 
+// The OAuth callback from frug-template's sign-in. Outside the login check: the
+// sign-in may finish in a browser that isn't logged in here (a phone, after a
+// WhatsApp link). The SDK only accepts a callback whose state matches a
+// sign-in this Agent started, so a forged one changes nothing.
+app.get(`/agents/brain-agent/${BRAIN_NAME}/callback`, async (c) =>
+  c.env.BRAIN ? ((await routeAgentRequest(c.req.raw, c.env)) ?? c.notFound()) : c.notFound(),
+);
+
 app.use(async (c, next) => {
   if (await validSession(c.env, getCookie(c, COOKIE))) return next();
   return c.req.header("hx-request")

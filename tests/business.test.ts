@@ -99,6 +99,22 @@ describe("business: read autonomy, write gating", () => {
     expect(relaxed.readTools().map((t) => t.name)).toEqual(["list_bookings", "get_client"]);
   });
 
+  it("hands Claude the tool schema without zod's $schema tag", () => {
+    const host = fakeHost();
+    host.tools = () => [
+      {
+        ...tools[0],
+        inputSchema: {
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          type: "object",
+          properties: { from: { type: "string" } },
+        },
+      },
+    ];
+    const [t] = new Business(host, bizEnv()).llmTools() as { input_schema: object }[];
+    expect(t.input_schema).toEqual({ type: "object", properties: { from: { type: "string" } } });
+  });
+
   it("runs read tools, and refuses a write tool however it is named", async () => {
     const host = fakeHost();
     const biz = new Business(host, bizEnv());

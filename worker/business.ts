@@ -156,6 +156,12 @@ export function isReadOnly(tool: McpTool, env: AppEnv) {
   return listed || (tool.annotations?.readOnlyHint === true && !tool.annotations.destructiveHint);
 }
 
+/** An MCP input schema as Claude's input_schema: always an object, without the `$schema` dialect tag zod adds. */
+const schemaFor = (schema: Record<string, unknown>) => {
+  const { $schema: _dialect, ...rest } = schema;
+  return { ...rest, type: "object" } as Tool["input_schema"];
+};
+
 const llmName = (name: string) => `biz_${name.replace(/[^a-zA-Z0-9_-]/g, "_")}`.slice(0, 64);
 
 const resultText = (r: CallResult) => {
@@ -246,7 +252,7 @@ export class Business {
     const reads: Tool[] = this.readTools().map((t) => ({
       name: llmName(t.name),
       description: `Read-only business data. ${t.description ?? t.name}`.slice(0, 1024),
-      input_schema: { type: "object", ...t.inputSchema } as Tool["input_schema"],
+      input_schema: schemaFor(t.inputSchema),
     }));
     const writes = this.writeTools();
     if (!writes.length) return reads;
