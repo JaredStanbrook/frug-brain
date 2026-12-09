@@ -53,6 +53,11 @@ your own traffic: one strong model at low effort is sometimes as good as a casca
   `yes 3` (or press Send on the web page). Two quick "yes" replies still send it once.
 - **Prompt injection gets nowhere.** Notes and emails are treated as data. Because outside
   actions need your approval, a malicious note can't make it send anything.
+- **Business actions wait for a yes.** Read-only business tools (bookings, clients, quote
+  requests) run freely. Anything else on the business server only queues an approval item
+  (`m1`, `m2`…) in the Agent's state; it runs after `yes m1` (or `yes m1: <your edit>`), and
+  `no m1` drops it. A tool counts as read-only only if the server marks it `readOnlyHint` or you
+  list it in `MCP_READ_TOOLS`.
 - **Refusal fallback.** On Sonnet and Opus, a policy refusal is retried server-side on
   Anthropic's default fallback model. Haiku has no fallback; a refusal there is reported as one.
 
@@ -61,6 +66,8 @@ your own traffic: one strong model at low effort is sometimes as good as a casca
 ```
 worker/
   index.tsx          routes: web pages, WhatsApp webhook; plus the email and cron handlers
+  brain-agent.ts     BrainAgent (Cloudflare Agents SDK): MCP client, approvals, runs every message
+  business.ts        business data over MCP: read tools, the approval queue, the booking check
   rules.ts           rung 0: pattern matching, no model
   brain.ts           the knowledge layer: notes, tasks, FTS search
   agent.ts           the bounded tool loop, tools, escalation
@@ -150,13 +157,38 @@ picked by word overlap with the task (no embeddings, no model), and the draft is
 with a fixed system prompt and no tools. Nothing is sent: you copy the draft and send it
 yourself. Add examples and channels as `worker/voices/README.md` describes.
 
+## Business data (MCP)
+
+`BrainAgent` connects to frug-template's Streamable HTTP `/mcp` endpoint (`BUSINESS_MCP_URL`)
+with the Agents SDK's `addMcpServer`. The connection and its OAuth tokens live in the Agent's
+own SQLite and come back after it sleeps. Notes, tasks and the cost ledger stay in D1.
+
+1. Set `BUSINESS_MCP_URL` (and `APP_URL`, so sign-in can start from chat), then deploy.
+2. Settings → Business data → Connect, or send `connect business`. You get a sign-in link;
+   finish the passkey or TOTP sign-in on frug-template once and you land back on Settings. If
+   the token later expires or needs more scope, the next reply carries a fresh link.
+3. Ask anything about bookings, clients or quotes. Replies that need to message a client or
+   change a record come back as `m<id>` items: `approvals` lists them, `yes m1`, `yes m1: <edit>`
+   and `no m1` decide. The Today page has the same queue with an edit box.
+4. Optional: `BOOKING_CHECK: "cheap"` makes the morning cron queue tomorrow's client reminders,
+   drafted in the `whatsapp-clients` voice. `check bookings` does the same on demand.
+
+What frug-template's `/mcp` has to provide: Streamable HTTP, OAuth 2.1 with dynamic client
+registration (the SDK's default), and `readOnlyHint: true` on every tool that only reads. Tool
+names are the server's choice; nothing here hard-codes them. A write tool that carries a
+message should take its text in one string argument, so an edit before approval reaches it.
+
+The Agent's `@callable()` methods (`connectBusiness`, `businessStatus`, `listApprovals`,
+`approve`, `reject`) are open to a websocket client on `/agents/brain-agent/owner`, behind the
+owner login.
+
 ## Extending it
 
 - **A new command:** add a pattern to `rules.ts`, a case to `runRule` in `inbox.ts`, and a test
   in `tests/rules.test.ts`. Free forever.
 - **A new tool for the agent:** add its schema to `TOOLS` and a case to `runTool` in `agent.ts`.
   Anything that reaches outside the app should create an `actions` row and wait for a yes, like
-  `draft_email`.
+  `draft_email`. Business tools need no code: they come from the MCP server.
 - **A new channel** (Telegram, SMS): parse the message, check the sender against an allowlist,
   call `handleInbound`, send back `reply`.
 - **Semantic search:** add Vectorize and Workers AI embeddings next to FTS5 when keyword search

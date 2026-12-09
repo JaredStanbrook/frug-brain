@@ -22,6 +22,11 @@
     },
   ],
 
+  // The owner's Agent: MCP connection and OAuth tokens (in its own SQLite),
+  // the approval queue, and the model loop. One instance, named "owner".
+  "durable_objects": { "bindings": [{ "name": "BRAIN", "class_name": "BrainAgent" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BrainAgent"] }],
+
   // Outgoing email (replies, digests, approved drafts) through Cloudflare
   // Email Service. EMAIL_FROM below must be on a domain onboarded there.
   "send_email": [{ "name": "EMAIL" }],
@@ -59,5 +64,17 @@
     "MAX_INPUT_CHARS": "4000",
     // "cheap", "smart" or "off".
     "WEEKLY_REVIEW": "cheap",
+
+    // --- Business data over MCP (frug-template's /mcp) ---
+    // Empty: off. Read-only tools run freely; every other tool waits for "yes m<id>".
+    "BUSINESS_MCP_URL": "",
+    // This Worker's origin (https://brain.example.com), for the OAuth callback
+    // when sign-in starts from chat. Settings' Connect button doesn't need it.
+    "APP_URL": "",
+    // Comma-separated tool names to treat as read-only when the server doesn't
+    // annotate them with readOnlyHint. Anything not read-only needs approval.
+    "MCP_READ_TOOLS": "",
+    // "cheap": the morning cron queues tomorrow's client reminders for approval. "off": don't.
+    "BOOKING_CHECK": "off",
   },
 }

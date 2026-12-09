@@ -7,6 +7,7 @@
  */
 import type { Kind } from "./brain";
 import { DUE_WORDS, parseDue } from "./time";
+import { BOOKING_CHECK } from "./business";
 import { resolveVoice } from "./voice";
 
 export type Tier = "cheap" | "smart" | "heavy";
@@ -23,6 +24,11 @@ export type Route =
   | { kind: "approve"; id: number }
   | { kind: "cancel"; id: number }
   | { kind: "voices" }
+  | { kind: "approvals" }
+  /** Business actions: ids are m<n>. `text` is the owner's edit, sent instead of the draft. */
+  | { kind: "approveItem"; id: number; text?: string }
+  | { kind: "rejectItem"; id: number }
+  | { kind: "business"; connect: boolean }
   /** `voice` set: draft a message in that channel's voice instead of answering. */
   | { kind: "ask"; tier: Tier; question: string; voice?: string };
 
@@ -77,6 +83,22 @@ export function route(raw: string, today: string): Route {
   if (/^(pause|stop ai|ai off)$/.test(lower)) return { kind: "pause" };
   if (/^(resume|start ai|ai on)$/.test(lower)) return { kind: "resume" };
   if (/^voices$/.test(lower)) return { kind: "voices" };
+  if (/^(approvals|pending|queue)$/.test(lower)) return { kind: "approvals" };
+  if (/^business$/.test(lower)) return { kind: "business", connect: false };
+  if (/^(connect business|business connect|sign in)$/.test(lower))
+    return { kind: "business", connect: true };
+  if (/^check bookings$/.test(lower))
+    return { kind: "ask", tier: "cheap", question: BOOKING_CHECK };
+
+  // "yes m3", "yes m3: <edited text>", "no m3": the business approval queue.
+  const yesItem = text.match(/^(?:yes|approve|send)\s+m(\d+)(?:\s*:\s*([\s\S]*\S))?\s*$/i);
+  if (yesItem) {
+    return yesItem[2]
+      ? { kind: "approveItem", id: Number(yesItem[1]), text: yesItem[2] }
+      : { kind: "approveItem", id: Number(yesItem[1]) };
+  }
+  const noItem = lower.match(/^(?:no|reject|cancel|discard)\s+m(\d+)$/);
+  if (noItem) return { kind: "rejectItem", id: Number(noItem[1]) };
 
   // "draft clients: move Sam to Fri" -> drafted in the whatsapp-clients voice.
   // "draft <unknown>: ..." falls through (it may be an ordinary request); "voice <unknown>:" lists them.
@@ -121,4 +143,6 @@ budget  ·  pause  ·  resume
 draft clients: move Sam to Fri   (a message in your voice; "voices" lists them)
 Questions (end with ? or start with what/how/plan...) use the cheap model.
 think: ...  for the smarter model, opus: ... for the strongest.
-Drafted emails wait for "yes 3" (send) or "no 3".`;
+Drafted emails wait for "yes 3" (send) or "no 3".
+Business: approvals · yes m3 · yes m3: edited text · no m3
+business (status) · connect business · check bookings`;

@@ -1,6 +1,7 @@
 import type { FC } from "hono/jsx";
 import type { Note } from "../brain";
 import { KINDS } from "../brain";
+import type { Approval, BusinessStatus } from "../business";
 import type { Budget } from "../costs";
 import { formatUsd } from "../costs";
 import type { Handled } from "../inbox";
@@ -90,6 +91,7 @@ export const HomePage: FC<{
   tasks: Note[];
   recent: Note[];
   pending: PendingAction[];
+  approvals: Approval[];
   budget: Budget;
   aiMissing: boolean;
   models: Record<string, string>;
@@ -157,6 +159,43 @@ export const HomePage: FC<{
               <form class="inline" method="post" action={`/actions/${a.id}/cancel`}>
                 <button class="quiet danger" type="submit">
                   Discard
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+
+    {p.approvals.length > 0 && (
+      <section class="card">
+        <h2>Business actions waiting for you</h2>
+        <ul class="list">
+          {p.approvals.map((a) => (
+            <li>
+              <span class="id">m{a.id}</span>
+              <span class="body">
+                <strong>
+                  {a.summary}
+                  {a.recipient ? ` · ${a.recipient}` : ""}
+                  {a.channel ? ` · ${a.channel}` : ""}
+                </strong>
+                <form method="post" action={`/approvals/${a.id}/approve`}>
+                  {a.textField ? (
+                    <textarea name="text" rows={4}>
+                      {a.text ?? ""}
+                    </textarea>
+                  ) : (
+                    <code class="small">
+                      {a.action.tool} {JSON.stringify(a.action.arguments)}
+                    </code>
+                  )}
+                  <button type="submit">Approve and send</button>
+                </form>
+              </span>
+              <form class="inline" method="post" action={`/approvals/${a.id}/reject`}>
+                <button class="quiet danger" type="submit">
+                  Reject
                 </button>
               </form>
             </li>
@@ -428,6 +467,7 @@ export const SettingsPage: FC<{
   defaults: { daily: number; monthly: number };
   checks: SetupCheck[];
   webhook: string;
+  business: BusinessStatus | null;
   saved?: boolean;
 }> = (p) => (
   <>
@@ -484,6 +524,30 @@ export const SettingsPage: FC<{
         WhatsApp webhook URL: <code>{p.webhook}</code>
       </p>
     </section>
+
+    {p.business && p.business.state !== "off" && (
+      <section class="card">
+        <h2>Business data</h2>
+        <p>
+          {p.business.state === "ready"
+            ? "Connected. Read-only tools run freely; anything that sends or changes waits for your approval."
+            : p.business.state === "authenticating"
+              ? "Waiting for you to sign in with your passkey or code."
+              : `Status: ${p.business.state}${p.business.error ? ` (${p.business.error})` : ""}`}
+        </p>
+        {p.business.state === "authenticating" && p.business.authUrl ? (
+          <p>
+            <a href={p.business.authUrl}>Sign in to the business</a>
+          </p>
+        ) : (
+          p.business.state !== "ready" && (
+            <form method="post" action="/business/connect">
+              <button type="submit">Connect</button>
+            </form>
+          )
+        )}
+      </section>
+    )}
   </>
 );
 

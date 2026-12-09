@@ -11,6 +11,7 @@ import { aiRunsLastHour, formatUsd, getBudget, setSetting } from "./costs";
 import { config } from "./env";
 import { HELP, route, type Route } from "./rules";
 import { localDate } from "./time";
+import { approvalLine, label } from "./business";
 import { VOICE_NAMES } from "./voice";
 
 export type Channel = "whatsapp" | "email" | "web";
@@ -216,6 +217,35 @@ async function runRule(deps: Deps, r: Exclude<Route, { kind: "ask" }>, msg: Inbo
         `Voices: ${VOICE_NAMES.join(", ")}.\nSend "draft <voice>: what to say". A unique start of the name works, e.g. "draft friends: ...".`,
         "voices",
       );
+
+    case "approvals":
+    case "approveItem":
+    case "rejectItem":
+    case "business": {
+      const biz = deps.business;
+      if (!biz || !env.BUSINESS_MCP_URL) {
+        return free("Business data isn't set up (BUSINESS_MCP_URL).", r.kind);
+      }
+      if (r.kind === "approveItem") return free(await biz.approve(r.id, r.text), r.kind);
+      if (r.kind === "rejectItem") return free(biz.reject(r.id), r.kind);
+      if (r.kind === "approvals") {
+        const items = biz.list("pending");
+        return free(
+          items.length
+            ? `${items.map(approvalLine).join("\n\n")}\n\nReply "yes ${label(items[0].id)}", "yes ${label(items[0].id)}: <your edit>" or "no ${label(items[0].id)}".`
+            : "Nothing waiting for approval.",
+          r.kind,
+        );
+      }
+      const s = r.connect ? await biz.connect() : biz.status();
+      const line =
+        s.state === "authenticating" && s.authUrl
+          ? `Sign in once with your passkey or code: ${s.authUrl}`
+          : s.state === "ready"
+            ? "Business data is connected."
+            : `Business data: ${s.state}${s.error ? ` (${s.error})` : ""}.${r.connect ? "" : ' Send "connect business".'}`;
+      return free(line, r.kind);
+    }
 
     case "approve":
     case "cancel":

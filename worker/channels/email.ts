@@ -4,10 +4,9 @@
  * owner's private notes.
  */
 import PostalMime, { type Email } from "postal-mime";
-import type { Deps } from "../agent";
 import type { AppEnv } from "../env";
 import { config } from "../env";
-import { handleInbound } from "../inbox";
+import type { Handled, Inbound } from "../inbox";
 
 export async function sendEmail(
   env: AppEnv,
@@ -69,10 +68,10 @@ export function messageText(parsed: Pick<Email, "subject" | "text" | "html">) {
 
 export async function handleEmail(
   message: ForwardableEmailMessage,
-  deps: Deps,
-  deadline: number,
+  env: AppEnv,
+  handle: (msg: Inbound) => Promise<Handled | null>,
 ): Promise<void> {
-  const cfg = config(deps.env);
+  const cfg = config(env);
   const sender = message.from.toLowerCase();
   if (!cfg.ownerEmails.includes(sender)) {
     // Not the owner: drop it without spending anything or saying why.
@@ -89,11 +88,12 @@ export async function handleEmail(
 
   const text = messageText(parsed);
   if (!text) return;
-  const handled = await handleInbound(
-    deps,
-    { channel: "email", peer: sender, text, externalId: parsed.messageId ?? undefined },
-    deadline,
-  );
+  const handled = await handle({
+    channel: "email",
+    peer: sender,
+    text,
+    externalId: parsed.messageId ?? undefined,
+  });
   if (!handled) return;
   await message.reply({
     from: { email: message.to, name: cfg.appName },

@@ -10,9 +10,14 @@ Read `README.md` first: the cost ladder and the guardrails are the point of this
   priced into `llm_calls` after, and bounded by steps and the deadline. Don't call the SDK
   anywhere else.
 - **Outside actions wait for the owner.** A tool that sends, posts, pays or deletes outside the
-  app creates an `actions` row; `decideAction` runs it after a yes.
+  app creates an `actions` row; `decideAction` runs it after a yes. Business (MCP) tools that
+  aren't read-only only ever reach `Business.propose`, which queues an item in the Agent's
+  state; `Business.approve` runs it. Never call a write tool anywhere else.
+- **BrainAgent stays thin.** Logic goes in plain modules behind the `Host` interface
+  (`business.ts`), so tests drive it without a Durable Object.
 - **The system prompt and the tool list stay static** (no dates, ids or per-request text), so
-  the prompt cache keeps working. Per-request context goes in the user message.
+  the prompt cache keeps working. Per-request context goes in the user message. Business tools
+  come from the server's catalog in its order, so they change only when the server does.
 - **Never log message bodies.** They are the owner's private notes.
 - **Never cut a message silently.** Store it and say why.
 - Money is integer micro-dollars (`cost_micros`). Dates are `YYYY-MM-DD` in `TIMEZONE`;

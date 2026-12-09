@@ -4,6 +4,7 @@
  * model rung named in WEEKLY_REVIEW (the cheap one by default).
  */
 import { ask, type Deps } from "./agent";
+import { BOOKING_CHECK } from "./business";
 import { noteLine, notesSince, openTasks } from "./brain";
 import { sendEmail } from "./channels/email";
 import { sendWhatsApp } from "./channels/whatsapp";
@@ -93,11 +94,48 @@ export async function weeklyReview(deps: Deps, deadline: number) {
   return result.status === "ok" ? result.answer : null;
 }
 
+/**
+ * Queues tomorrow's client reminders for approval. The same question as the
+ * "check bookings" command, so chat and the cron share one path. Returns a
+ * line for the digest, or null when it's off.
+ */
+export async function bookingCheck(deps: Deps, deadline: number): Promise<string | null> {
+  const { db, env, business } = deps;
+  if (!config(env).bookingCheck || !business || !env.BUSINESS_MCP_URL) return null;
+  const status = business.status();
+  if (status.state !== "ready") {
+    return status.authUrl
+      ? `Bookings not checked: business data needs you to sign in: ${status.authUrl}`
+      : `Bookings not checked: business data is ${status.state}.`;
+  }
+  const runId = (await db
+    .prepare(
+      "INSERT INTO runs (trigger, route, question) VALUES ('cron', 'cheap', 'booking check') RETURNING id",
+    )
+    .first<{ id: number }>())!.id;
+  const result = await ask(deps, { question: BOOKING_CHECK, tier: "cheap", runId, deadline });
+  await db
+    .prepare(
+      "UPDATE runs SET route = ?, answer = ?, status = ?, steps = ?, cost_micros = ? WHERE id = ?",
+    )
+    .bind(
+      result.tier ?? "rule:fallback",
+      result.answer,
+      result.status,
+      result.steps,
+      result.costMicros,
+      runId,
+    )
+    .run();
+  const waiting = business.list("pending").length;
+  return `Bookings\n${result.answer}${waiting ? `\n${waiting} waiting for approval: send "approvals".` : ""}`;
+}
+
 export async function runScheduled(deps: Deps, deadline: number) {
   const { db, env, now } = deps;
   const cfg = config(env);
   const today = localDate(cfg.timezone, now);
-  const parts = [await dailyDigest(deps)];
+  const parts = [await dailyDigest(deps), await bookingCheck(deps, deadline)];
   if (weekday(today) === 0) {
     const review = await weeklyReview(deps, deadline);
     if (review) parts.push(`Weekly review\n\n${review}`);

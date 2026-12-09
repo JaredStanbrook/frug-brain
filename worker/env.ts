@@ -3,9 +3,13 @@
  * taken from the generated `Env`, so tests can build one from plain strings.
  * Vars are in wrangler.jsonc; secrets in .dev.vars.example.
  */
+import type { BrainAgent } from "./brain-agent";
+
 export interface AppEnv {
   DB: D1Database;
   EMAIL?: SendEmail;
+  /** The owner's Agent (Durable Object): MCP connection, approvals, the model loop. */
+  BRAIN?: DurableObjectNamespace<BrainAgent>;
 
   APP_NAME?: string;
   TIMEZONE?: string;
@@ -24,6 +28,14 @@ export interface AppEnv {
   MAX_RUNS_PER_HOUR?: string;
   MAX_INPUT_CHARS?: string;
   WEEKLY_REVIEW?: string;
+  /** frug-template's Streamable HTTP endpoint, e.g. https://biz.example.com/mcp. Empty: off. */
+  BUSINESS_MCP_URL?: string;
+  /** This Worker's public origin, for the OAuth callback when sign-in starts from chat. */
+  APP_URL?: string;
+  /** Extra tool names to treat as read-only, for servers without readOnlyHint annotations. */
+  MCP_READ_TOOLS?: string;
+  /** "cheap" queues tomorrow's client reminders at the morning cron; "off" (default) doesn't. */
+  BOOKING_CHECK?: string;
 
   // Secrets
   ANTHROPIC_API_KEY?: string;
@@ -65,6 +77,7 @@ export const config = (env: AppEnv) => ({
   weeklyReview: (["cheap", "smart", "off"].includes(env.WEEKLY_REVIEW ?? "")
     ? env.WEEKLY_REVIEW
     : "cheap") as "cheap" | "smart" | "off",
+  bookingCheck: env.BOOKING_CHECK === "cheap",
 });
 
 export type Config = ReturnType<typeof config>;

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- BrainAgent (Cloudflare Agents SDK): every message and the cron now run in one Durable Object,
+  which holds an MCP connection to frug-template's `/mcp` (OAuth tokens in its SQLite).
+  Read-only business tools run freely; every other tool queues an approval item (`yes m1`,
+  `yes m1: <edit>`, `no m1`, or the Today page). Sign-in links appear in replies and Settings.
+  Optional morning booking check queues client reminders in the `whatsapp-clients` voice.
+
 - Voice engine: `draft <voice>: ...` drafts a message in the owner's style from handwritten,
   per-channel examples in `worker/voices/` (quotes-formal, whatsapp-clients, whatsapp-friends).
   Top 3 examples by scenario, tag and word overlap; one cheap call with a static system prompt.

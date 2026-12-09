@@ -5,7 +5,11 @@
  *   fetch     -> web pages, the WhatsApp webhook
  *   email     -> Email Routing hands owner emails here
  *   scheduled -> the morning digest (and the Sunday review)
+ *
+ * Messages and the cron run inside BrainAgent (a Durable Object) when the
+ * BRAIN binding exists, so the model loop can reach business data over MCP.
  */
+import { getAgentByName, routeAgentRequest } from "agents";
 import { Hono, type Context } from "hono";
 import type { Child } from "hono/jsx";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -33,9 +37,11 @@ import {
 import { handleEmail } from "./channels/email";
 import { parseWebhook, sendWhatsApp, validSignature, verifyChallenge } from "./channels/whatsapp";
 import { getBudget, setSetting } from "./costs";
+import { BRAIN_NAME, BrainAgent } from "./brain-agent";
+import type { Approval, BusinessStatus } from "./business";
 import { runScheduled } from "./digest";
 import { config, type AppEnv } from "./env";
-import { decideAction, handleInbound, recordInbound } from "./inbox";
+import { decideAction, handleInbound, recordInbound, type Inbound } from "./inbox";
 import { anthropicLlm } from "./llm";
 import { localDate } from "./time";
 import { Layout } from "./views/layout";
@@ -57,6 +63,15 @@ import {
 const DEADLINE_MS = 25_000;
 
 const deps = (env: AppEnv): Deps => ({ db: env.DB, env, llm: anthropicLlm(env), now: new Date() });
+
+/** The owner's Agent, or null without the BRAIN binding (tests, or a Worker deployed without it). */
+const brain = (env: AppEnv) => (env.BRAIN ? getAgentByName(env.BRAIN, BRAIN_NAME) : null);
+
+/** Every channel's way in: through the Agent when there is one. */
+async function inbound(env: AppEnv, msg: Inbound, deadline: number) {
+  const agent = await brain(env);
+  return agent ? agent.inbound(msg, deadline) : handleInbound(deps(env), msg, deadline);
+}
 
 type App = { Bindings: AppEnv };
 const app = new Hono<App>();
@@ -106,8 +121,8 @@ app.post("/whatsapp", async (c) => {
               );
             continue;
           }
-          const handled = await handleInbound(
-            d,
+          const handled = await inbound(
+            c.env,
             { channel: "whatsapp", peer: m.from, text: m.text, externalId: m.id },
             deadline,
           );
@@ -188,6 +203,8 @@ async function home(c: Context<App>, reply?: Awaited<ReturnType<typeof handleInb
       .all<{ id: number; payload: string }>(),
     getBudget(db, c.env, today),
   ]);
+  const agent = await brain(c.env);
+  const approvals: Approval[] = agent ? await agent.listApprovals("pending") : [];
   const pending: PendingAction[] = pendingRows.results.map((r) => ({
     id: r.id,
     ...JSON.parse(r.payload),
@@ -201,6 +218,7 @@ async function home(c: Context<App>, reply?: Awaited<ReturnType<typeof handleInb
       tasks={tasks}
       recent={recent}
       pending={pending}
+      approvals={approvals}
       budget={budget}
       aiMissing={!c.env.ANTHROPIC_API_KEY}
       models={models(c.env)}
@@ -214,8 +232,8 @@ app.get("/", (c) => home(c));
 app.post("/inbox", async (c) => {
   const { text } = await c.req.parseBody();
   if (typeof text !== "string" || !text.trim()) return c.text("Type something first.", 400);
-  const handled = await handleInbound(
-    deps(c.env),
+  const handled = await inbound(
+    c.env,
     { channel: "web", peer: "owner", text },
     Date.now() + DEADLINE_MS,
   );
@@ -287,6 +305,8 @@ async function settings(c: Context<App>, saved = false) {
   const env = c.env;
   const cfg = config(env);
   const budget = await getBudget(env.DB, env, localDate(cfg.timezone));
+  const agent = await brain(env);
+  const business: BusinessStatus | null = agent ? await agent.businessStatus() : null;
   const set = (v?: string) => Boolean(v?.trim());
   const checks = [
     {
@@ -333,6 +353,7 @@ async function settings(c: Context<App>, saved = false) {
       defaults={{ daily: cfg.dailyCents, monthly: cfg.monthlyCents }}
       checks={checks}
       webhook={`${new URL(c.req.url).origin}/whatsapp`}
+      business={business}
       saved={saved}
     />,
   );
@@ -354,16 +375,59 @@ app.post("/settings", async (c) => {
   return settings(c, true);
 });
 
-export { app };
+// --- The Agent: its OAuth callback and websocket (@callable RPC), owner only ---
+
+app.all("/agents/*", async (c) => {
+  // A websocket handshake carries cookies but no CSRF token: only accept our own pages.
+  // One Agent, one owner: no other instance names.
+  if (!new URL(c.req.url).pathname.startsWith(`/agents/brain-agent/${BRAIN_NAME}`)) {
+    return c.notFound();
+  }
+  const origin = c.req.header("origin");
+  if (c.req.header("upgrade") && origin !== new URL(c.req.url).origin) {
+    return c.text("Forbidden", 403);
+  }
+  return (await routeAgentRequest(c.req.raw, c.env)) ?? c.notFound();
+});
+
+// --- Business approvals (the same calls the chat commands make) ---
+
+app.post("/business/connect", async (c) => {
+  const agent = await brain(c.env);
+  const s = agent ? await agent.connectBusiness(new URL(c.req.url).origin) : null;
+  return s?.authUrl ? c.redirect(s.authUrl) : c.redirect("/settings");
+});
+
+app.post("/approvals/:id/:decision{approve|reject}", async (c) => {
+  const agent = await brain(c.env);
+  if (agent) {
+    const id = Number(c.req.param("id"));
+    if (c.req.param("decision") === "reject") await agent.reject(id);
+    else {
+      const { text } = await c.req.parseBody();
+      await agent.approve(id, typeof text === "string" && text.trim() ? text : undefined);
+    }
+  }
+  return c.redirect("/");
+});
+
+export { app, BrainAgent };
 
 export default {
   fetch: app.fetch,
 
   async email(message, env) {
-    await handleEmail(message, deps(env), Date.now() + DEADLINE_MS);
+    const deadline = Date.now() + DEADLINE_MS;
+    await handleEmail(message, env, (msg) => inbound(env, msg, deadline));
   },
 
   async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(runScheduled(deps(env), Date.now() + 60_000));
+    const deadline = Date.now() + 60_000;
+    ctx.waitUntil(
+      (async () => {
+        const agent = await brain(env);
+        await (agent ? agent.scheduledRun(deadline) : runScheduled(deps(env), deadline));
+      })(),
+    );
   },
 } satisfies ExportedHandler<AppEnv>;
