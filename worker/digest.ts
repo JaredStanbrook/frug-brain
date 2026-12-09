@@ -4,12 +4,12 @@
  * model rung named in WEEKLY_REVIEW (the cheap one by default).
  */
 import { ask, type Deps } from "./agent";
-import { BOOKING_CHECK } from "./business";
 import { noteLine, notesSince, openTasks } from "./brain";
 import { sendEmail } from "./channels/email";
 import { sendWhatsApp } from "./channels/whatsapp";
 import { formatUsd, getBudget } from "./costs";
 import { config } from "./env";
+import { BOOKING_CHECK } from "./rules";
 import { addDays, localDate, weekday } from "./time";
 
 export async function dailyDigest(deps: Deps): Promise<string | null> {

@@ -166,15 +166,35 @@ const resultText = (r: CallResult) => {
   return text || "(empty result)";
 };
 
-const authUrlOf = (e: unknown) => (e instanceof MCPAuthorizationRequiredError ? e.authUrl : null);
+const authUrlOf = (e: unknown) =>
+  e instanceof MCPAuthorizationRequiredError
+    ? (safeUrl(e.authUrl) ?? "(sign-in link withheld: not a web address)")
+    : null;
 
+const argValue = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
+/**
+ * What the owner approves: the real tool and every argument it will run with.
+ * The model's summary is a heading only; recipient and channel are its own
+ * labels and can disagree with the arguments, so they're never shown as the target.
+ */
 export function approvalLine(a: Approval) {
-  const to = a.recipient ? ` to ${a.recipient}` : "";
-  const via = a.channel ? ` (${a.channel})` : "";
   const rec = a.recordId ? ` · ${a.recordId}` : "";
-  const body = a.text ? `\n${a.text}` : `\n${a.action.tool} ${JSON.stringify(a.action.arguments)}`;
-  return `${label(a.id)} ${a.summary}${to}${via}${rec}${body}`;
+  const args = Object.entries(a.action.arguments).map(([k, v]) => `${k}: ${argValue(v)}`);
+  return `${label(a.id)} ${a.summary}${rec}\nRuns ${a.action.tool} with:\n${args.join("\n") || "(no arguments)"}`;
 }
+
+/** Arguments to show beside the editable text on the web page. */
+export const otherArgs = (a: Approval) =>
+  Object.entries(a.action.arguments)
+    .filter(([k]) => k !== a.textField)
+    .map(([k, v]) => `${k}: ${argValue(v)}`);
+
+/** A sign-in link from the server, only if it's a web link (never javascript: and the like). */
+export const safeUrl = (u: string | null | undefined) =>
+  u && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/i.test(u) ? u : null;
+
+const cleanStatus = (s: BusinessStatus): BusinessStatus => ({ ...s, authUrl: safeUrl(s.authUrl) });
 
 export class Business {
   constructor(
@@ -186,7 +206,7 @@ export class Business {
   /** Refreshes the stored status from the live connection and returns it. */
   status(): BusinessStatus {
     const live = this.env.BUSINESS_MCP_URL
-      ? this.host.status()
+      ? cleanStatus(this.host.status())
       : { state: "off" as const, authUrl: null, error: null };
     const s = this.host.getState();
     if (JSON.stringify(s.business) !== JSON.stringify(live))
@@ -204,7 +224,7 @@ export class Business {
     if (!callbackHost) {
       return { state: "failed", authUrl: null, error: "set APP_URL, or connect from Settings" };
     }
-    const s = await this.host.connect(callbackHost);
+    const s = cleanStatus(await this.host.connect(callbackHost));
     this.host.setState({ ...this.host.getState(), business: s });
     return s;
   }
@@ -263,7 +283,9 @@ export class Business {
           authUrl,
         };
       }
-      throw e;
+      // Server down, timeout, a 500: the model says it couldn't reach the data, the owner still gets a reply.
+      const why = e instanceof Error ? e.message.slice(0, 200) : "unknown error";
+      return { content: `Business server error: ${why}`, error: true };
     }
   }
 
@@ -411,7 +433,3 @@ export class Business {
     });
   }
 }
-
-/** The question behind "check bookings" and the scheduled check. Tool names stay the server's business. */
-export const BOOKING_CHECK =
-  'Check tomorrow\'s bookings with the business tools. For each client booked tomorrow, queue a short WhatsApp reminder with propose_action: voice whatsapp-clients, the booking id as record_id, the day, time and address from the booking. Then reply with one line per queued item (its id and the client), or just "No bookings tomorrow."';

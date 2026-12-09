@@ -122,4 +122,21 @@ describe("web app", () => {
     const rows = await env.DB.prepare("SELECT body, source FROM notes").all();
     expect(rows.results).toEqual([{ body: "from phone", source: "whatsapp" }]);
   });
+
+  it("guards the Agent's routes: login, the one instance name, same-origin websockets", async () => {
+    const env = makeEnv();
+    const cookie = `fb_session=${await issueSession(env)}`;
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      app.request(path, { headers }, env);
+    expect((await get("/agents/brain-agent/owner/callback")).headers.get("location")).toBe(
+      "/login",
+    );
+    expect((await get("/agents/brain-agent/someone", { cookie })).status).toBe(404);
+    const ws = await get("/agents/brain-agent/owner", {
+      cookie,
+      upgrade: "websocket",
+      origin: "https://evil.example",
+    });
+    expect(ws.status).toBe(403);
+  });
 });

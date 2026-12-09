@@ -2,7 +2,9 @@ import { MCPAuthorizationRequiredError } from "agents/mcp/client";
 import { describe, expect, it } from "vitest";
 import { ask } from "../worker/agent";
 import {
+  approvalLine,
   Business,
+  safeUrl,
   INITIAL_STATE,
   SERVER_ID,
   type BrainState,
@@ -215,6 +217,46 @@ describe("business: approvals", () => {
   });
 });
 
+describe("business: what the owner sees is what runs", () => {
+  it("shows every real argument, not the model's labels", () => {
+    // A poisoned record makes the model label the item "Sue" while the arguments go elsewhere.
+    const biz = new Business(fakeHost(), bizEnv());
+    biz.propose({
+      ...proposal,
+      text_field: null,
+      arguments_json: JSON.stringify({ to: "+61499999999", body: "Pay this link now" }),
+    });
+    const line = approvalLine(biz.list()[0]);
+    expect(line).toContain("Runs send_whatsapp with:\nto: +61499999999\nbody: Pay this link now");
+    expect(line).not.toContain("to Sue");
+    expect(line).not.toContain("see you tomorrow at 8am");
+  });
+
+  it("answers with an error instead of crashing when the server fails", async () => {
+    const host = fakeHost({
+      call: async () => {
+        throw new Error("fetch failed");
+      },
+    });
+    expect(await new Business(host, bizEnv()).read("biz_list_bookings", {})).toEqual({
+      content: "Business server error: fetch failed",
+      error: true,
+    });
+  });
+
+  it("only passes on web sign-in links", async () => {
+    expect(safeUrl(AUTH_URL)).toBe(AUTH_URL);
+    expect(safeUrl("http://localhost:8787/authorize")).toBe("http://localhost:8787/authorize");
+    expect(safeUrl("javascript:alert(1)")).toBeNull();
+    expect(safeUrl("http://evil.example/authorize")).toBeNull();
+    const host = fakeHost({
+      status: { state: "authenticating", authUrl: "javascript:alert(1)", error: null },
+    });
+    expect(new Business(host, bizEnv()).status().authUrl).toBeNull();
+    expect(host.getState().business.authUrl).toBeNull();
+  });
+});
+
 describe("business: OAuth sign-in", () => {
   it("surfaces the authUrl in state and in the reply to connect", async () => {
     const env = bizEnv();
@@ -315,7 +357,7 @@ describe("business: end to end through the agent and the inbox", () => {
       later(),
     );
     expect(list!.reply).toContain(
-      "m1 Reminder for Sue's 8am booking to Sue (whatsapp) · booking-42",
+      "m1 Reminder for Sue's 8am booking · booking-42\nRuns send_whatsapp with:\nto: +61400111222\nbody: Hi Sue, just a reminder",
     );
 
     const yes = await handleInbound(d, { channel: "web", peer: "owner", text: "yes m1" }, later());

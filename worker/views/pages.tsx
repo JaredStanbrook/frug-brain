@@ -1,7 +1,7 @@
 import type { FC } from "hono/jsx";
 import type { Note } from "../brain";
 import { KINDS } from "../brain";
-import type { Approval, BusinessStatus } from "../business";
+import { otherArgs, type Approval, type BusinessStatus } from "../business";
 import type { Budget } from "../costs";
 import { formatUsd } from "../costs";
 import type { Handled } from "../inbox";
@@ -175,20 +175,23 @@ export const HomePage: FC<{
             <li>
               <span class="id">m{a.id}</span>
               <span class="body">
-                <strong>
-                  {a.summary}
-                  {a.recipient ? ` · ${a.recipient}` : ""}
-                  {a.channel ? ` · ${a.channel}` : ""}
-                </strong>
+                <strong>{a.summary}</strong>
+                <br />
+                <span class="muted small">Runs {a.action.tool} with:</span>
+                {otherArgs(a).map((line) => (
+                  <>
+                    <br />
+                    <code class="small">{line}</code>
+                  </>
+                ))}
                 <form method="post" action={`/approvals/${a.id}/approve`}>
-                  {a.textField ? (
-                    <textarea name="text" rows={4}>
-                      {a.text ?? ""}
-                    </textarea>
-                  ) : (
-                    <code class="small">
-                      {a.action.tool} {JSON.stringify(a.action.arguments)}
-                    </code>
+                  {a.textField && (
+                    <label>
+                      <span class="muted small">{a.textField}:</span>
+                      <textarea name="text" rows={4}>
+                        {a.text ?? ""}
+                      </textarea>
+                    </label>
                   )}
                   <button type="submit">Approve and send</button>
                 </form>

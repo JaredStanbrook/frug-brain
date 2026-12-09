@@ -7,10 +7,13 @@
  */
 import type { Kind } from "./brain";
 import { DUE_WORDS, parseDue } from "./time";
-import { BOOKING_CHECK } from "./business";
 import { resolveVoice } from "./voice";
 
 export type Tier = "cheap" | "smart" | "heavy";
+
+/** The question behind "check bookings" and the scheduled check. Tool names stay the server's business. */
+export const BOOKING_CHECK =
+  'Check tomorrow\'s bookings with the business tools. For each client booked tomorrow, queue a short WhatsApp reminder with propose_action: voice whatsapp-clients, the booking id as record_id, the day, time and address from the booking. Then reply with one line per queued item (its id and the client), or just "No bookings tomorrow."';
 
 export type Route =
   | { kind: "help" }
