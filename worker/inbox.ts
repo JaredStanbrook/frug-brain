@@ -11,6 +11,7 @@ import { aiRunsLastHour, formatUsd, getBudget, setSetting } from "./costs";
 import { config } from "./env";
 import { HELP, route, type Route } from "./rules";
 import { localDate } from "./time";
+import { VOICE_NAMES } from "./voice";
 
 export type Channel = "whatsapp" | "email" | "web";
 
@@ -105,9 +106,9 @@ async function decide(deps: Deps, msg: Inbound, deadline: number): Promise<Outco
       // The run row exists before the first model call, so the ledger can point at it.
       runId = (await db
         .prepare("INSERT INTO runs (trigger, route, question) VALUES (?, ?, ?) RETURNING id")
-        .bind(msg.channel, r.tier, question)
+        .bind(msg.channel, r.voice ? `${r.tier}:${r.voice}` : r.tier, question)
         .first<{ id: number }>())!.id;
-      const result = await ask(deps, { question, tier: r.tier, runId, deadline });
+      const result = await ask(deps, { question, tier: r.tier, voice: r.voice, runId, deadline });
       outcome = {
         reply: result.answer,
         // No model ran (paused, no budget, no key): the keyword fallback was free.
@@ -209,6 +210,12 @@ async function runRule(deps: Deps, r: Exclude<Route, { kind: "ask" }>, msg: Inbo
     case "resume":
       await setSetting(db, "ai_enabled", "1");
       return free("AI back on.", "resume");
+
+    case "voices":
+      return free(
+        `Voices: ${VOICE_NAMES.join(", ")}.\nSend "draft <voice>: what to say". A unique start of the name works, e.g. "draft friends: ...".`,
+        "voices",
+      );
 
     case "approve":
     case "cancel":

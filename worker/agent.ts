@@ -14,6 +14,7 @@ import { config } from "./env";
 import { modelExtras, rung, TIERS, type Llm, type Rung } from "./llm";
 import type { Tier } from "./rules";
 import { localDate, weekday } from "./time";
+import { VOICE_SYSTEM, voicePrompt } from "./voice";
 
 type Tool = Anthropic.Beta.Messages.BetaTool;
 type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
@@ -36,6 +37,8 @@ export interface AskInput {
   runId: number;
   /** Epoch ms by which the answer must be back. */
   deadline: number;
+  /** A voice channel (worker/voices): draft a message in it instead of answering. */
+  voice?: string;
   /** Replaces the default context (keyword hits and open tasks). */
   context?: string;
 }
@@ -252,7 +255,10 @@ async function runRung(
   const { db, env, llm, now } = deps;
   const cfg = config(env);
   const today = localDate(cfg.timezone, now);
-  const system = systemPrompt(cfg.appName);
+  // Drafting in a voice: its own static system prompt and no tools, so it is a
+  // single call with nothing to escalate, and caches apart from the assistant.
+  const system = input.voice ? VOICE_SYSTEM : systemPrompt(cfg.appName);
+  const tools = input.voice ? {} : { tools: TOOLS };
   const messages: MessageParam[] = [{ role: "user", content: prompt }];
   let lastText = "";
 
@@ -283,7 +289,7 @@ async function runRung(
           model: spec.model,
           max_tokens: spec.maxTokens,
           system,
-          tools: TOOLS,
+          ...tools,
           messages,
           output_config: { effort: spec.effort },
           // Caches the conversation so far; later steps of the loop read it at a tenth of the price.
@@ -388,9 +394,20 @@ export async function ask(deps: Deps, input: AskInput): Promise<AskResult> {
     costMicros: state.costMicros,
   });
 
-  const context = input.context ?? (await defaultContext(db, input.question));
-  const header = `Today is ${today} (${DAY_NAMES[weekday(today)]}).\n\n${context}\n\n`;
-  const prompt = `${header}Owner's message:\n${input.question}`;
+  const dateLine = `Today is ${today} (${DAY_NAMES[weekday(today)]}).`;
+  let header = "";
+  let prompt: string;
+  if (input.voice) {
+    // Only notes that match the task (a client, a price list); the task list is noise here.
+    const hits =
+      input.context ??
+      (await searchNotes(db, input.question, 5)).map((n) => noteLine(n, 400)).join("\n");
+    prompt = voicePrompt(input.voice, input.question, `${dateLine}\n${hits}`);
+  } else {
+    const context = input.context ?? (await defaultContext(db, input.question));
+    header = `${dateLine}\n\n${context}\n\n`;
+    prompt = `${header}Owner's message:\n${input.question}`;
+  }
 
   const budget = await getBudget(db, env, today);
   const keywordFallback = async (why: string) => {

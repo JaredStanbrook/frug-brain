@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Voice engine: `draft <voice>: ...` drafts a message in the owner's style from handwritten,
+  per-channel examples in `worker/voices/` (quotes-formal, whatsapp-clients, whatsapp-friends).
+  Top 3 examples by scenario, tag and word overlap; one cheap call with a static system prompt.
+
 ## [0.1.0] - 2026-12-04
 
 First release.

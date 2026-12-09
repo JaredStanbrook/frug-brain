@@ -7,6 +7,7 @@
  */
 import type { Kind } from "./brain";
 import { DUE_WORDS, parseDue } from "./time";
+import { resolveVoice } from "./voice";
 
 export type Tier = "cheap" | "smart" | "heavy";
 
@@ -21,7 +22,9 @@ export type Route =
   | { kind: "resume" }
   | { kind: "approve"; id: number }
   | { kind: "cancel"; id: number }
-  | { kind: "ask"; tier: Tier; question: string };
+  | { kind: "voices" }
+  /** `voice` set: draft a message in that channel's voice instead of answering. */
+  | { kind: "ask"; tier: Tier; question: string; voice?: string };
 
 const DUE_AT_END = new RegExp(`^(.*?)(?:\\s+(?:by|due|on))?\\s+(${DUE_WORDS})[.!]?$`, "i");
 
@@ -73,6 +76,16 @@ export function route(raw: string, today: string): Route {
   if (/^(budget|spend|usage|cost|costs)$/.test(lower)) return { kind: "budget" };
   if (/^(pause|stop ai|ai off)$/.test(lower)) return { kind: "pause" };
   if (/^(resume|start ai|ai on)$/.test(lower)) return { kind: "resume" };
+  if (/^voices$/.test(lower)) return { kind: "voices" };
+
+  // "draft clients: move Sam to Fri" -> drafted in the whatsapp-clients voice.
+  // "draft <unknown>: ..." falls through (it may be an ordinary request); "voice <unknown>:" lists them.
+  const voice = text.match(/^(draft|voice)\s+([a-z0-9-]+)\s*:\s*([\s\S]+)$/i);
+  if (voice) {
+    const channel = resolveVoice(voice[2]);
+    if (channel) return { kind: "ask", tier: "cheap", question: voice[3].trim(), voice: channel };
+    if (voice[1].toLowerCase() === "voice") return { kind: "voices" };
+  }
 
   const done = lower.match(/^(?:done|did|✓|✅)\s*#?(\d+)$/);
   if (done) return { kind: "done", id: Number(done[1]) };
@@ -105,6 +118,7 @@ note: / j: / idea: ...     (or just send a thought or a link)
 tasks                      (open tasks)    done 12
 find dentist               (keyword search)
 budget  ·  pause  ·  resume
+draft clients: move Sam to Fri   (a message in your voice; "voices" lists them)
 Questions (end with ? or start with what/how/plan...) use the cheap model.
 think: ...  for the smarter model, opus: ... for the strongest.
 Drafted emails wait for "yes 3" (send) or "no 3".`;

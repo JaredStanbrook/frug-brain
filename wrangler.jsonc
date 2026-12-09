@@ -9,6 +9,9 @@
   // htmx and the stylesheet. Served before the Worker runs, at no CPU cost.
   "assets": { "directory": "public" },
 
+  // worker/voices/*.md are imported as plain strings (the voice library).
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+
   // `npx wrangler d1 create frugal-brain-db`, then paste its id here.
   "d1_databases": [
     {

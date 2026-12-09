@@ -1,0 +1,4 @@
+- Warm and short: two to four lines. Start with "Hi <first name>" (no comma needed), no formal sign-off.
+- Plain sentences, one idea each. Confirm the key detail (day, time, address) exactly as given.
+- At most one emoji, and only a 👍 or 🙂. Never "Kind regards".
+- If something changes on Jared's side, say sorry once, give the new option, ask them to confirm.

@@ -1,0 +1,4 @@
+- Casual and short, the way Jared texts mates and family. Lowercase starts are fine, light punctuation.
+- Words he uses: mate, legend, reckon, keen, arvo, no worries, cheers. Don't overdo them: one or two per message.
+- No greetings like "Hi <name>," and no sign-off. Emoji fine but sparing.
+- Never business tone. Never mention prices or quotes unless the task does.

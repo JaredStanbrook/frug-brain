@@ -68,6 +68,8 @@ worker/
   costs.ts           prices, worst-case checks, budget, ledger
   inbox.ts           one entry point for every channel; approvals
   digest.ts          morning digest (free) and Sunday weekly review
+  voice.ts           drafts in your own voice: parses examples, picks the closest 3, builds the prompt
+  voices/            handwritten examples and rules per channel (see voices/README.md)
   channels/
     whatsapp.ts      signature check, parsing, sending
     email.ts         inbound parsing, DMARC check, sending
@@ -137,6 +139,16 @@ that window is open, and always by email.
 Claude, using the prices in `worker/costs.ts`: 30 messages a day, 25 handled by rules and 5 cheap
 questions at about 3,000 tokens in and 300 out, comes to about $0.002 a day, under $0.10 a
 month. A weekly review on the cheap rung adds about $0.001. Each `think:` question is about $0.02.
+
+## Your voice
+
+`draft clients: tell Dave rain, move to Monday` writes a ready-to-send message the way you
+would, from handwritten examples in `worker/voices/` (`quotes-formal`, `whatsapp-clients`,
+`whatsapp-friends` to start; `voices` lists them). Each channel keeps its own examples and
+rules, so a quote never picks up the tone of a text to a mate. The three closest examples are
+picked by word overlap with the task (no embeddings, no model), and the draft is one cheap call
+with a fixed system prompt and no tools. Nothing is sent: you copy the draft and send it
+yourself. Add examples and channels as `worker/voices/README.md` describes.
 
 ## Extending it
 
