@@ -104,6 +104,6 @@ describe("handleInbound", () => {
       later(),
     );
     expect(budget?.reply).toContain("AI is on.");
-    expect(budget?.reply).toMatch(/\d of \d messages this month were handled free/);
+    expect(budget?.reply).toMatch(/\d of \d messages in the last 30 days were handled free/);
   });
 });

@@ -41,7 +41,14 @@ import { BRAIN_NAME, BrainAgent } from "./brain-agent";
 import type { Approval, BusinessStatus } from "./business";
 import { runScheduled } from "./digest";
 import { config, type AppEnv } from "./env";
-import { decideAction, handleInbound, recordInbound, type Inbound } from "./inbox";
+import {
+  decideAction,
+  handleInbound,
+  OPEN_DRAFT,
+  recordInbound,
+  stuckBefore,
+  type Inbound,
+} from "./inbox";
 import { anthropicLlm } from "./llm";
 import { localDate } from "./time";
 import { Layout } from "./views/layout";
@@ -208,14 +215,16 @@ async function home(c: Context<App>, reply?: Awaited<ReturnType<typeof handleInb
     openTasks(db, 30),
     listNotes(db, { limit: 5 }),
     db
-      .prepare("SELECT id, payload FROM actions WHERE status = 'pending' ORDER BY id")
-      .all<{ id: number; payload: string }>(),
+      .prepare(`SELECT id, payload, status FROM actions WHERE ${OPEN_DRAFT} ORDER BY id`)
+      .bind(stuckBefore(new Date()))
+      .all<{ id: number; payload: string; status: string }>(),
     getBudget(db, c.env, today),
   ]);
   const agent = await brain(c.env);
   const approvals: Approval[] = agent ? await agent.listApprovals("pending") : [];
   const pending: PendingAction[] = pendingRows.results.map((r) => ({
     id: r.id,
+    stuck: r.status === "sending",
     ...JSON.parse(r.payload),
   }));
   return page(

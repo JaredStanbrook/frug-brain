@@ -267,4 +267,23 @@ describe("external actions wait for the owner", () => {
       },
     ]);
   });
+
+  it("lets a send that never finished be retried, but not one in flight", async () => {
+    const env = makeEnv({ EMAIL_FROM: "brain@example.com" });
+    const send = vi.fn(async () => ({ messageId: "m" }));
+    env.EMAIL = { send } as unknown as SendEmail;
+    await env.DB.prepare(
+      `INSERT INTO actions (kind, payload, status, decided_at) VALUES ('email', ?, 'sending', ?)`,
+    )
+      .bind(
+        JSON.stringify({ to: "sam@example.com", subject: "Hi", body: "Lunch?" }),
+        new Date().toISOString(),
+      )
+      .run();
+    const d = deps(env, fakeLlm(text("x")));
+    expect(await decideAction(d, 1, true)).toBe("No pending draft #1.");
+    const later10 = deps(env, fakeLlm(text("x")), new Date(Date.now() + 10 * 60_000));
+    expect(await decideAction(later10, 1, true)).toBe("Sent draft #1 to sam@example.com.");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
 });

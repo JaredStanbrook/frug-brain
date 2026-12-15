@@ -4,7 +4,7 @@
  * free; only an "ask" reaches a model, and only past the pause switch, the
  * hourly cap and the budget.
  */
-import { ask, type Deps } from "./agent";
+import { recordedAsk, type Deps } from "./agent";
 import { completeTask, noteLine, openTasks, saveNote, searchNotes } from "./brain";
 import { sendEmail } from "./channels/email";
 import { aiRunsLastHour, formatUsd, getBudget, setSetting } from "./costs";
@@ -33,11 +33,7 @@ export interface Handled {
   costMicros: number;
 }
 
-interface Outcome extends Handled {
-  steps?: number;
-}
-
-const free = (reply: string, name: string): Outcome => ({
+const free = (reply: string, name: string): Handled => ({
   reply,
   route: `rule:${name}`,
   status: "ok",
@@ -64,7 +60,7 @@ export async function handleInbound(
   const { db } = deps;
   if (!(await recordInbound(db, msg))) return null; // seen before: a webhook retry costs nothing
 
-  let out: Outcome;
+  let out: Handled;
   try {
     out = await decide(deps, msg, deadline);
   } catch (e) {
@@ -87,15 +83,15 @@ export async function handleInbound(
   return out;
 }
 
-async function decide(deps: Deps, msg: Inbound, deadline: number): Promise<Outcome> {
+async function decide(deps: Deps, msg: Inbound, deadline: number): Promise<Handled> {
   const { db, env, now } = deps;
   const cfg = config(env);
   const today = localDate(cfg.timezone, now);
   const text = msg.text.trim();
 
-  let outcome: Outcome;
+  let outcome: Handled;
   let question = text;
-  let runId: number | null = null;
+  let recorded = false;
 
   if (text.length > cfg.maxInputChars) {
     // Never cut a message silently: keep all of it, and say why no model saw it.
@@ -118,42 +114,26 @@ async function decide(deps: Deps, msg: Inbound, deadline: number): Promise<Outco
         status: "rate",
       };
     } else {
-      question = r.question;
-      // The run row exists before the first model call, so the ledger can point at it.
-      runId = (await db
-        .prepare("INSERT INTO runs (trigger, route, question) VALUES (?, ?, ?) RETURNING id")
-        .bind(msg.channel, r.voice ? `${r.tier}:${r.voice}` : r.tier, question)
-        .first<{ id: number }>())!.id;
-      const result = await ask(deps, { question, tier: r.tier, voice: r.voice, runId, deadline });
+      recorded = true;
+      const result = await recordedAsk(
+        deps,
+        { trigger: msg.channel, route: r.voice ? `${r.tier}:${r.voice}` : r.tier },
+        { question: r.question, tier: r.tier, voice: r.voice, deadline },
+      );
       outcome = {
         reply: result.answer,
         // No model ran (paused, no budget, no key): the keyword fallback was free.
         route: result.tier ?? "rule:fallback",
         status: result.status,
         costMicros: result.costMicros,
-        steps: result.steps,
       };
     }
   }
 
-  if (runId === null) {
+  if (!recorded) {
     await db
       .prepare("INSERT INTO runs (trigger, route, question, answer, status) VALUES (?, ?, ?, ?, ?)")
       .bind(msg.channel, outcome.route, question, outcome.reply, outcome.status)
-      .run();
-  } else {
-    await db
-      .prepare(
-        "UPDATE runs SET route = ?, answer = ?, status = ?, steps = ?, cost_micros = ? WHERE id = ?",
-      )
-      .bind(
-        outcome.route,
-        outcome.reply,
-        outcome.status,
-        outcome.steps ?? 0,
-        outcome.costMicros,
-        runId,
-      )
       .run();
   }
   return outcome;
@@ -201,17 +181,18 @@ async function runRule(deps: Deps, r: Exclude<Route, { kind: "ask" }>, msg: Inbo
 
     case "budget": {
       const b = await getBudget(db, env, today);
-      const month = await db
+      // The Usage page's window: no month start to convert between time zones.
+      const recent = await db
         .prepare(
           `SELECT COUNT(*) AS total, SUM(route LIKE 'rule:%') AS free FROM runs WHERE created_at >= ?`,
         )
-        .bind(`${today.slice(0, 7)}-01`)
+        .bind(new Date(now.getTime() - 30 * 86_400_000).toISOString())
         .first<{ total: number; free: number | null }>();
       return free(
         `AI is ${b.aiEnabled ? "on" : "paused"}.\n` +
           `Today: ${formatUsd(b.daySpentMicros)} of ${formatUsd(b.dayCapMicros)}\n` +
           `This month: ${formatUsd(b.monthSpentMicros)} of ${formatUsd(b.monthCapMicros)}\n` +
-          `${month?.free ?? 0} of ${month?.total ?? 0} messages this month were handled free.`,
+          `${recent?.free ?? 0} of ${recent?.total ?? 0} messages in the last 30 days were handled free.`,
         "budget",
       );
     }
@@ -269,17 +250,24 @@ async function runRule(deps: Deps, r: Exclude<Route, { kind: "ask" }>, msg: Inbo
 }
 
 /**
+ * A draft waiting for a yes, or one whose send never finished (the Worker
+ * stopped between claiming and sending): that one can be sent again or discarded.
+ */
+export const OPEN_DRAFT = "(status = 'pending' OR (status = 'sending' AND decided_at < ?))";
+export const stuckBefore = (now: Date) => new Date(now.getTime() - 5 * 60_000).toISOString();
+
+/**
  * The owner's yes or no on a drafted action. Claimed with a conditional update
  * first, so two "yes" messages arriving together send one email, not two.
  */
 export async function decideAction(deps: Deps, id: number, approve: boolean): Promise<string> {
-  const { db, env } = deps;
+  const { db, env, now } = deps;
   const claimed = await db
     .prepare(
       `UPDATE actions SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE id = ? AND status = 'pending' RETURNING kind, payload`,
+       WHERE id = ? AND ${OPEN_DRAFT} RETURNING kind, payload`,
     )
-    .bind(approve ? "sending" : "cancelled", id)
+    .bind(approve ? "sending" : "cancelled", id, stuckBefore(now))
     .first<{ kind: string; payload: string }>();
   if (!claimed) return `No pending draft #${id}.`;
   if (!approve) return `Discarded draft #${id}.`;

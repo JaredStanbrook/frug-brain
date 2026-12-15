@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkPassword, issueSession, lockedOut, validSession } from "../worker/auth";
 import { saveNote } from "../worker/brain";
+import { setSetting } from "../worker/costs";
 import { dailyDigest, weeklyReview } from "../worker/digest";
 import { addDays, localDate } from "../worker/time";
 import { deps, fakeLlm, later, makeEnv, text } from "./helpers";
@@ -59,5 +60,26 @@ describe("cron", () => {
     expect(llm.calls[0].model).toBe("claude-haiku-5-5");
     expect(JSON.stringify(llm.calls[0].messages)).toContain("ran 5k on tuesday");
     expect(await weeklyReview(deps(makeEnv({ WEEKLY_REVIEW: "off" }), llm), later())).toBeNull();
+  });
+
+  it("reviews the whole of a busy week", async () => {
+    const env = makeEnv();
+    for (let i = 0; i < 175; i++) {
+      await saveNote(env.DB, { kind: "note", body: `thought ${i}`, source: "web" });
+    }
+    const llm = fakeLlm(text("Busy week."));
+    await weeklyReview(deps(env, llm), later());
+    const prompt = JSON.stringify(llm.calls[0].messages);
+    expect(prompt).toContain("thought 174");
+    expect(prompt).not.toContain("not shown");
+  });
+
+  it("records a review that no model wrote as free", async () => {
+    const env = makeEnv();
+    await saveNote(env.DB, { kind: "note", body: "x", source: "web" });
+    await setSetting(env.DB, "ai_enabled", "0");
+    expect(await weeklyReview(deps(env, fakeLlm(text("never"))), later())).toBeNull();
+    const row = await env.DB.prepare("SELECT route, status FROM runs").first();
+    expect(row).toEqual({ route: "rule:fallback", status: "paused" });
   });
 });

@@ -11,6 +11,8 @@ export interface PendingAction {
   to: string;
   subject: string;
   body: string;
+  /** Sending started but never finished: it may or may not have gone out. */
+  stuck: boolean;
 }
 
 const routeLabel = (route: string, models: Record<string, string>) =>
@@ -152,9 +154,17 @@ export const HomePage: FC<{
                 <span class="muted small">
                   {a.body.length > 280 ? `${a.body.slice(0, 280)}…` : a.body}
                 </span>
+                {a.stuck && (
+                  <>
+                    <br />
+                    <span class="warn small">
+                      Sending didn't finish, so it may not have gone out. Check your sent mail.
+                    </span>
+                  </>
+                )}
               </span>
               <form class="inline" method="post" action={`/actions/${a.id}/approve`}>
-                <button type="submit">Send</button>
+                <button type="submit">{a.stuck ? "Send again" : "Send"}</button>
               </form>
               <form class="inline" method="post" action={`/actions/${a.id}/cancel`}>
                 <button class="quiet danger" type="submit">

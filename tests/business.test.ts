@@ -14,6 +14,7 @@ import {
   type McpTool,
 } from "../worker/business";
 import { saveNote } from "../worker/brain";
+import { setSetting } from "../worker/costs";
 import { bookingCheck, runScheduled } from "../worker/digest";
 import type { AppEnv } from "../worker/env";
 import { handleInbound } from "../worker/inbox";
@@ -427,6 +428,21 @@ describe("business: the scheduled booking check", () => {
     expect(
       await bookingCheck({ ...deps(env, llm), business: new Business(host, env) }, later()),
     ).toBe(`Bookings not checked: business data needs you to sign in: ${AUTH_URL}`);
+    expect(llm.calls).toHaveLength(0);
+  });
+
+  it("says the check didn't run instead of listing keyword matches", async () => {
+    const env = bizEnv({ BOOKING_CHECK: "cheap" });
+    await saveNote(env.DB, {
+      kind: "note",
+      body: "client booking ideas for tomorrow",
+      source: "web",
+    });
+    await setSetting(env.DB, "ai_enabled", "0");
+    const llm = fakeLlm(text("never"));
+    expect(
+      await bookingCheck({ ...deps(env, llm), business: new Business(fakeHost(), env) }, later()),
+    ).toBe("Bookings not checked: no AI (paused).");
     expect(llm.calls).toHaveLength(0);
   });
 

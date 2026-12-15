@@ -51,4 +51,15 @@ describe("the knowledge layer", () => {
     await saveNote(db, { kind: "note", body: 'quote " in body', source: "web" });
     await expect(searchNotes(db, 'quote " AND (')).resolves.toHaveLength(1);
   });
+
+  it("finds two-letter words and short numbers, whole", async () => {
+    expect(ftsQuery("find tv")).toBe('"tv"');
+    expect(ftsQuery("is it in my notes?")).toBeNull();
+    const db = createD1();
+    await saveNote(db, { kind: "note", body: "room 42 at the hotel", source: "web" });
+    await saveNote(db, { kind: "note", body: "new TV for the lounge", source: "web" });
+    await saveNote(db, { kind: "note", body: "room 420 is the other one", source: "web" });
+    expect((await searchNotes(db, "42")).map((n) => n.id)).toEqual([1]);
+    expect((await searchNotes(db, "tv")).map((n) => n.id)).toEqual([2]);
+  });
 });

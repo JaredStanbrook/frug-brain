@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { dmarcPassed, freshText, messageText } from "../worker/channels/email";
+import { describe, expect, it, vi } from "vitest";
+import { dmarcPassed, freshText, messageText, sendEmail } from "../worker/channels/email";
 import { chunks, parseWebhook, validSignature, verifyChallenge } from "../worker/channels/whatsapp";
 import { hmacHex } from "../worker/crypto";
 import { makeEnv } from "./helpers";
@@ -57,6 +57,22 @@ describe("whatsapp", () => {
 });
 
 describe("email", () => {
+  it("never logs a subject", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await sendEmail(makeEnv(), { to: "a@b.co", subject: "private matter", text: "x" });
+      const env = makeEnv({ EMAIL_FROM: "brain@example.com" });
+      env.EMAIL = { send: () => Promise.reject(new Error("no")) } as unknown as SendEmail;
+      await sendEmail(env, { to: "a@b.co", subject: "private matter", text: "x" });
+      expect(JSON.stringify([...warn.mock.calls, ...error.mock.calls])).not.toContain("private");
+      expect(warn).toHaveBeenCalled();
+      expect(error).toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   const header = (key: string, value: string) => ({ key, originalKey: key, value });
 
   it("trusts only Cloudflare's own topmost DMARC result", () => {

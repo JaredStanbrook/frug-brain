@@ -52,21 +52,26 @@ const STOPWORDS = new Set(
     "the and for with what when where who why how which does did can could should would will " +
     "about from this that there their our your you any have has had been than then just are " +
     "was were not but all into out get got its it's i'm me my mine note notes task tasks find " +
-    "search show tell know"
+    "search show tell know " +
+    // Two-letter words are kept (tv, uk, 42), except these.
+    "is it to of in on at an or be we so if as by up no do go am us he me my"
   ).split(" "),
 );
 
 /**
  * Natural language -> an FTS5 query. Each word is quoted (so punctuation can't
- * break the query syntax), prefix-matched and ORed; bm25 ranks the rows that
- * match most words first. Null when nothing searchable is left.
+ * break the query syntax), prefix-matched from three letters (two-letter words
+ * match whole, so "tv" doesn't pull in every "tvs…") and ORed; bm25 ranks the
+ * rows that match most words first. Null when nothing searchable is left.
  */
 export function ftsQuery(text: string): string | null {
   const words = (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
-    (w) => w.length > 2 && !STOPWORDS.has(w),
+    (w) => w.length > 1 && !STOPWORDS.has(w),
   );
   const unique = [...new Set(words)].slice(0, 8);
-  return unique.length ? unique.map((w) => `"${w}"*`).join(" OR ") : null;
+  return unique.length
+    ? unique.map((w) => (w.length > 2 ? `"${w}"*` : `"${w}"`)).join(" OR ")
+    : null;
 }
 
 export async function searchNotes(db: D1Database, text: string, limit = 8): Promise<Note[]> {

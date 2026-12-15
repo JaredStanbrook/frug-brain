@@ -15,7 +15,7 @@ export async function sendEmail(
 ): Promise<boolean> {
   const from = env.EMAIL_FROM?.trim();
   if (!env.EMAIL || !from) {
-    console.warn(`[email] "${mail.subject}" not sent: set EMAIL_FROM and the EMAIL binding.`);
+    console.warn("[email] not sent: set EMAIL_FROM and the EMAIL binding.");
     return false;
   }
   try {
@@ -23,7 +23,7 @@ export async function sendEmail(
     return true;
   } catch (e) {
     const code = (e as { code?: string })?.code ?? "unknown";
-    console.error(`[email] "${mail.subject}" failed (${code})`);
+    console.error(`[email] send failed (${code})`);
     return false;
   }
 }

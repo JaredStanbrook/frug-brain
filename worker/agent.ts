@@ -427,6 +427,38 @@ async function runRung(
   };
 }
 
+/**
+ * ask(), with its row in `runs`: created before the first model call, so the
+ * ledger can point at it, and filled in after. `label` replaces the question in
+ * the row (the cron's prompts are long). No model ran: the route is rule:fallback.
+ */
+export async function recordedAsk(
+  deps: Deps,
+  run: { trigger: string; route: string; label?: string },
+  input: Omit<AskInput, "runId">,
+): Promise<AskResult> {
+  const { db } = deps;
+  const runId = (await db
+    .prepare("INSERT INTO runs (trigger, route, question) VALUES (?, ?, ?) RETURNING id")
+    .bind(run.trigger, run.route, run.label ?? input.question)
+    .first<{ id: number }>())!.id;
+  const result = await ask(deps, { ...input, runId });
+  await db
+    .prepare(
+      "UPDATE runs SET route = ?, answer = ?, status = ?, steps = ?, cost_micros = ? WHERE id = ?",
+    )
+    .bind(
+      result.tier ?? "rule:fallback",
+      result.answer,
+      result.status,
+      result.steps,
+      result.costMicros,
+      runId,
+    )
+    .run();
+  return result;
+}
+
 export async function ask(deps: Deps, input: AskInput): Promise<AskResult> {
   const { db, env, now } = deps;
   const cfg = config(env);

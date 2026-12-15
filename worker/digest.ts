@@ -3,7 +3,7 @@
  * costs nothing; on the owner's Sunday it adds a weekly review written by the
  * model rung named in WEEKLY_REVIEW (the cheap one by default).
  */
-import { ask, type Deps } from "./agent";
+import { recordedAsk, type Deps } from "./agent";
 import { noteLine, notesSince, openTasks } from "./brain";
 import { sendEmail } from "./channels/email";
 import { sendWhatsApp } from "./channels/whatsapp";
@@ -52,11 +52,18 @@ export async function dailyDigest(deps: Deps): Promise<string | null> {
     .trim();
 }
 
+const REVIEW_NOTES = 250;
+
 export async function weeklyReview(deps: Deps, deadline: number) {
   const { db, env, now } = deps;
   const cfg = config(env);
   if (cfg.weeklyReview === "off") return null;
-  const week = await notesSince(db, new Date(now.getTime() - 7 * 86_400_000).toISOString());
+  // A busy week (25 captures a day) fits; past the cap the model is told what it isn't seeing.
+  const week = await notesSince(
+    db,
+    new Date(now.getTime() - 7 * 86_400_000).toISOString(),
+    REVIEW_NOTES,
+  );
   if (!week.length) return null;
 
   const question =
@@ -65,32 +72,18 @@ export async function weeklyReview(deps: Deps, deadline: number) {
   const tasks = await openTasks(db, 30);
   const context = [
     "Notes from the last 7 days:",
-    ...week.map((n) => noteLine(n, 300)),
+    ...week.map((n) => noteLine(n, 200)),
+    ...(week.length === REVIEW_NOTES ? ["(Later notes from this week are not shown.)"] : []),
     "",
     "Open tasks:",
     tasks.length ? tasks.map((n) => noteLine(n, 120)).join("\n") : "(none)",
   ].join("\n");
 
-  const runId = (await db
-    .prepare(
-      "INSERT INTO runs (trigger, route, question) VALUES ('cron', ?, 'weekly review') RETURNING id",
-    )
-    .bind(cfg.weeklyReview)
-    .first<{ id: number }>())!.id;
-  const result = await ask(deps, { question, tier: cfg.weeklyReview, runId, deadline, context });
-  await db
-    .prepare(
-      "UPDATE runs SET route = ?, answer = ?, status = ?, steps = ?, cost_micros = ? WHERE id = ?",
-    )
-    .bind(
-      result.tier ?? cfg.weeklyReview,
-      result.answer,
-      result.status,
-      result.steps,
-      result.costMicros,
-      runId,
-    )
-    .run();
+  const result = await recordedAsk(
+    deps,
+    { trigger: "cron", route: cfg.weeklyReview, label: "weekly review" },
+    { question, tier: cfg.weeklyReview, deadline, context },
+  );
   return result.status === "ok" ? result.answer : null;
 }
 
@@ -100,7 +93,7 @@ export async function weeklyReview(deps: Deps, deadline: number) {
  * line for the digest, or null when it's off.
  */
 export async function bookingCheck(deps: Deps, deadline: number): Promise<string | null> {
-  const { db, env, business } = deps;
+  const { env, business } = deps;
   if (!config(env).bookingCheck || !business || !env.BUSINESS_MCP_URL) return null;
   const status = business.status();
   if (status.state !== "ready") {
@@ -108,25 +101,13 @@ export async function bookingCheck(deps: Deps, deadline: number): Promise<string
       ? `Bookings not checked: business data needs you to sign in: ${status.authUrl}`
       : `Bookings not checked: business data is ${status.state}.`;
   }
-  const runId = (await db
-    .prepare(
-      "INSERT INTO runs (trigger, route, question) VALUES ('cron', 'cheap', 'booking check') RETURNING id",
-    )
-    .first<{ id: number }>())!.id;
-  const result = await ask(deps, { question: BOOKING_CHECK, tier: "cheap", runId, deadline });
-  await db
-    .prepare(
-      "UPDATE runs SET route = ?, answer = ?, status = ?, steps = ?, cost_micros = ? WHERE id = ?",
-    )
-    .bind(
-      result.tier ?? "rule:fallback",
-      result.answer,
-      result.status,
-      result.steps,
-      result.costMicros,
-      runId,
-    )
-    .run();
+  const result = await recordedAsk(
+    deps,
+    { trigger: "cron", route: "cheap", label: "booking check" },
+    { question: BOOKING_CHECK, tier: "cheap", deadline },
+  );
+  // No model ran (paused, no budget, no key): the keyword fallback means nothing here.
+  if (result.tier === null) return `Bookings not checked: no AI (${result.status}).`;
   const waiting = business.list("pending").length;
   return `Bookings\n${result.answer}${waiting ? `\n${waiting} waiting for approval: send "approvals".` : ""}`;
 }

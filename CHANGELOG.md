@@ -10,6 +10,12 @@
   longer lock the owner out; old failures are pruned. Use a strong `OWNER_PASSWORD`.
 - The morning cron gives the booking check and the Sunday review a minute each, so a slow
   booking check can't silently drop the review.
+- Second audit: the weekly review reads up to 250 notes (was the week's first 80); search keeps
+  two-letter words and short numbers (`find tv`, `find 42`); email logs no longer carry the
+  subject; one `recordedAsk` writes every model run, so a review no model wrote counts as free;
+  the booking check says it didn't run instead of listing keyword matches; a draft email whose
+  send never finished shows on Today with "Send again"; `budget` counts free messages over the
+  last 30 days, like the Usage page.
 
 - BrainAgent (Cloudflare Agents SDK): every message and the cron now run in one Durable Object,
   which holds an MCP connection to frug-template's `/mcp` (OAuth tokens in its SQLite).
