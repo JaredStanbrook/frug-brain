@@ -15,6 +15,13 @@ export const addDays = (ymd: string, days: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** A real calendar date: "2026-02-30" parses in JS, but isn't one. */
+export const isYmd = (v: unknown): v is string =>
+  typeof v === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(v)) &&
+  new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+
 /** 0 = Sunday. */
 export const weekday = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 
@@ -42,7 +49,7 @@ export function parseDue(phrase: string, today: string): string | null {
   if (p === "today" || p === "tonight") return today;
   if (/^(tomorrow|tmrw?|tmr)$/.test(p)) return addDays(today, 1);
   if (p === "next week") return addDays(today, 7);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return Number.isNaN(Date.parse(p)) ? null : p;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return isYmd(p) ? p : null;
   const inDays = p.match(/^in (\d{1,3}) days?$/);
   if (inDays) return addDays(today, Number(inDays[1]));
   const day = DAYS.find(([re]) => re.test(p));

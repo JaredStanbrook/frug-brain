@@ -7,6 +7,7 @@ import PostalMime, { type Email } from "postal-mime";
 import type { AppEnv } from "../env";
 import { config } from "../env";
 import type { Handled, Inbound } from "../inbox";
+import { hasPrefix } from "../rules";
 
 export async function sendEmail(
   env: AppEnv,
@@ -56,14 +57,12 @@ export function freshText(text: string) {
   return lines.join("\n").trim();
 }
 
-const COMMAND = /^(todo|task|t|note|n|journal|j|idea|link|find|search|think|deep|opus|ask)\s*:/i;
-
 /** What the owner meant: the subject when the body is empty or the subject is a command. */
 export function messageText(parsed: Pick<Email, "subject" | "text" | "html">) {
   const subject = (parsed.subject ?? "").replace(/^(re|fwd?):\s*/i, "").trim();
   const body = freshText(parsed.text ?? (parsed.html ?? "").replace(/<[^>]+>/g, " "));
   if (!body) return subject;
-  return COMMAND.test(subject) ? `${subject}\n\n${body}` : body;
+  return hasPrefix(subject) ? `${subject}\n\n${body}` : body;
 }
 
 export async function handleEmail(

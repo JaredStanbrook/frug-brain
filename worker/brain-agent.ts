@@ -22,7 +22,6 @@ import {
   type Host,
 } from "./business";
 import { runScheduled } from "./digest";
-import type { AppEnv } from "./env";
 import { handleInbound, type Inbound } from "./inbox";
 import { anthropicLlm } from "./llm";
 

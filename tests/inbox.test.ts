@@ -39,6 +39,20 @@ describe("handleInbound", () => {
     expect(llm.calls).toHaveLength(1);
   });
 
+  it("still replies when handling a message throws", async () => {
+    const env = makeEnv();
+    const broken = fakeLlm(() => {
+      throw new Error("boom");
+    });
+    const h = await handleInbound(
+      deps(env, broken),
+      { channel: "web", peer: "owner", text: "why?" },
+      later(),
+    );
+    expect(h).toMatchObject({ route: "rule:error", status: "error" });
+    expect(h!.reply).toContain("Something broke");
+  });
+
   it("records the rung and cost of a model answer", async () => {
     const env = makeEnv();
     const h = await handleInbound(

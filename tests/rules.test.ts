@@ -66,6 +66,10 @@ describe("dates", () => {
     expect(parseDue("Thursday", today)).toBe("2026-12-10");
     expect(parseDue("2026-12-24", today)).toBe("2026-12-24");
     expect(parseDue("someday", today)).toBeNull();
+    // JS parses these, but they aren't days: they'd sort as overdue without ever being "today".
+    expect(parseDue("2026-02-30", today)).toBeNull();
+    expect(parseDue("2026-13-01", today)).toBeNull();
+    expect(splitDue("pay rent 2026-02-30", today).due).toBeNull();
   });
 
   it("only takes a due date from the end of the task", () => {

@@ -82,5 +82,15 @@ describe("email", () => {
     expect(messageText({ subject: "note: book list", text: "Dune\nPiranesi" })).toBe(
       "note: book list\n\nDune\nPiranesi",
     );
+    // Every prefix the router knows, not a copy of some of them.
+    expect(messageText({ subject: "remind me to renew rego fri", text: "form is online" })).toBe(
+      "remind me to renew rego fri\n\nform is online",
+    );
+    expect(messageText({ subject: "draft clients: rain delay", text: "Sam, Tue" })).toBe(
+      "draft clients: rain delay\n\nSam, Tue",
+    );
+    expect(messageText({ subject: "Weekend", text: "ideas for the garden" })).toBe(
+      "ideas for the garden",
+    );
   });
 });

@@ -52,8 +52,9 @@ export const costMicros = (model: string, u: Usage) => {
 };
 
 /**
- * The most a call can cost. Three characters a token over-counts English,
- * and 1,500 tokens covers the tool definitions, on purpose.
+ * The most a call can cost. `promptChars` includes the tool definitions.
+ * Three characters a token over-counts English and JSON, and 1,500 tokens
+ * covers what the API adds around them, on purpose.
  */
 export const worstCaseMicros = (model: string, promptChars: number, maxTokens: number) => {
   const p = priceOf(model);

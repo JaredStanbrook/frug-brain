@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ask, systemPrompt } from "../worker/agent";
 import { openTasks, saveNote } from "../worker/brain";
 import { setSetting } from "../worker/costs";
+import type { Business } from "../worker/business";
 import { decideAction } from "../worker/inbox";
 import { deps, fakeLlm, later, makeEnv, text, tool } from "./helpers";
 
@@ -119,6 +120,27 @@ describe("ask: the model rungs", () => {
       deadline: later(),
     });
     expect(r).toMatchObject({ tier: "cheap", status: "ok" });
+  });
+
+  it("counts the business tool list in the worst case before calling", async () => {
+    // 3 cents covers one Sonnet call with the built-in tools, not with 30 large business tools.
+    const env = makeEnv({ DAILY_BUDGET_CENTS: "3", MODEL_CHEAP: "claude-sonnet-5-5" });
+    const big = Array.from({ length: 30 }, (_, i) => ({
+      name: `biz_tool_${i}`,
+      description: "x".repeat(1000),
+      input_schema: { type: "object" as const },
+    }));
+    const business = { llmTools: () => big } as unknown as Business;
+    const input = { question: "q", tier: "cheap" as const, deadline: later() };
+
+    const plain = fakeLlm(text("fits"));
+    expect(await ask(deps(env, plain), { ...input, runId: await run(env) })).toMatchObject({
+      status: "ok",
+    });
+    const withBiz = fakeLlm(text("never"));
+    const r = await ask({ ...deps(env, withBiz), business }, { ...input, runId: await run(env) });
+    expect(r.status).toBe("budget");
+    expect(withBiz.calls).toHaveLength(0);
   });
 
   it("answers from keyword search, for free, when the budget is gone or AI is paused", async () => {

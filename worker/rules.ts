@@ -72,6 +72,10 @@ const PREFIXES: [RegExp, (rest: string, today: string) => Route][] = [
   [/^(?:ask|ai|q)\s*:\s*/i, (rest) => ({ kind: "ask", tier: "cheap", question: rest })],
 ];
 
+/** Opens with a command prefix ("todo:", "think:", "draft clients:"...): an email subject that is the instruction. */
+export const hasPrefix = (text: string) =>
+  /^(draft|voice)\s+[a-z0-9-]+\s*:/i.test(text) || PREFIXES.some(([re]) => re.test(text));
+
 // Words that open a question or a request for work, as opposed to a thought to keep.
 const ASKING =
   /^(what|what's|whats|when|where|who|whom|whose|why|how|which|can|could|should|would|is|are|do|does|did|summari[sz]e|plan|draft|write|help me|compare|review|suggest|explain|give me|tell me|remind me what|prioriti[sz]e|analy[sz]e|brainstorm)\b/i;

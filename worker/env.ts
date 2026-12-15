@@ -79,5 +79,3 @@ export const config = (env: AppEnv) => ({
     : "cheap") as "cheap" | "smart" | "off",
   bookingCheck: env.BOOKING_CHECK === "cheap",
 });
-
-export type Config = ReturnType<typeof config>;

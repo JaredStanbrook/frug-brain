@@ -64,7 +64,22 @@ export async function handleInbound(
   const { db } = deps;
   if (!(await recordInbound(db, msg))) return null; // seen before: a webhook retry costs nothing
 
-  const out = await decide(deps, msg, deadline);
+  let out: Outcome;
+  try {
+    out = await decide(deps, msg, deadline);
+  } catch (e) {
+    // The message is already logged; the owner still gets an answer, and a
+    // WhatsApp batch carries on with the next message.
+    console.error(
+      `[inbox] ${msg.channel} message failed: ${e instanceof Error ? e.name : "error"}`,
+    );
+    out = {
+      reply: "Something broke on my side, so that may not have been saved. Try again in a minute.",
+      route: "rule:error",
+      status: "error",
+      costMicros: 0,
+    };
+  }
   await db
     .prepare(`INSERT INTO messages (channel, direction, peer, body) VALUES (?, 'out', ?, ?)`)
     .bind(msg.channel, msg.peer, out.reply)

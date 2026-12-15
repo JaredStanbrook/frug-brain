@@ -81,9 +81,9 @@ export async function sendWhatsApp(env: AppEnv, to: string, text: string): Promi
         "content-type": "application/json",
       },
       body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body } }),
-    });
-    if (!res.ok) {
-      console.error(`[whatsapp] send failed: ${res.status}`);
+    }).catch(() => null);
+    if (!res?.ok) {
+      console.error(`[whatsapp] send failed: ${res?.status ?? "network"}`);
       return false;
     }
   }

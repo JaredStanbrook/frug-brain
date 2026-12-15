@@ -14,7 +14,7 @@ import type { AppEnv } from "./env";
 import { config } from "./env";
 import { modelExtras, rung, TIERS, type Llm, type Rung } from "./llm";
 import type { Tier } from "./rules";
-import { localDate, weekday } from "./time";
+import { isYmd, localDate, weekday } from "./time";
 import { resolveVoice, VOICE_SYSTEM, voicePrompt } from "./voice";
 
 type Tool = Anthropic.Beta.Messages.BetaTool;
@@ -157,9 +157,6 @@ const textOf = (content: { type: string }[]) =>
     .join("\n")
     .trim();
 
-const isDate = (v: unknown): v is string =>
-  typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-
 interface RunState {
   steps: number;
   costMicros: number;
@@ -205,7 +202,7 @@ async function runTool(
     }
     case "add_task": {
       if (typeof input.title !== "string" || !input.title.trim()) return bad("title is empty");
-      if (input.due !== null && !isDate(input.due)) return bad("due must be YYYY-MM-DD or null");
+      if (input.due !== null && !isYmd(input.due)) return bad("due must be YYYY-MM-DD or null");
       const id = await saveNote(db, {
         kind: "task",
         body: input.title,
@@ -295,6 +292,7 @@ async function runRung(
   deps: Deps,
   spec: Rung,
   prompt: string,
+  tools: Tool[],
   state: RunState,
   input: AskInput,
   canEscalate: () => Promise<string | null>,
@@ -305,7 +303,8 @@ async function runRung(
   // Drafting in a voice: its own static system prompt and no tools, so it is a
   // single call with nothing to escalate, and caches apart from the assistant.
   const system = input.voice ? VOICE_SYSTEM : systemPrompt(cfg.appName);
-  const tools = input.voice ? {} : { tools: [...TOOLS, ...(deps.business?.llmTools() ?? [])] };
+  // The tool list is part of the prompt too: business tools can add thousands of tokens.
+  const toolChars = JSON.stringify(tools).length;
   const messages: MessageParam[] = [{ role: "user", content: prompt }];
   let lastText = "";
 
@@ -318,7 +317,7 @@ async function runRung(
         status: "deadline",
       };
     }
-    const promptChars = system.length + JSON.stringify(messages).length;
+    const promptChars = system.length + toolChars + JSON.stringify(messages).length;
     const { leftMicros } = await getBudget(db, env, today);
     if (worstCaseMicros(spec.model, promptChars, spec.maxTokens) > leftMicros) {
       return {
@@ -336,7 +335,7 @@ async function runRung(
           model: spec.model,
           max_tokens: spec.maxTokens,
           system,
-          ...tools,
+          ...(tools.length ? { tools } : {}),
           messages,
           output_config: { effort: spec.effort },
           // Caches the conversation so far; later steps of the loop read it at a tenth of the price.
@@ -472,10 +471,12 @@ export async function ask(deps: Deps, input: AskInput): Promise<AskResult> {
     return done(await keywordFallback(`AI isn't set up: ${deps.llm.unavailable}.`), "error", null);
   }
 
+  const tools = input.voice ? [] : [...TOOLS, ...(deps.business?.llmTools() ?? [])];
+  const toolChars = JSON.stringify(tools).length;
   // The rung asked for, or the next cheaper one the budget can still pay for.
   const affordable = (tier: Tier, left: number) => {
     const spec = rung(env, tier);
-    return worstCaseMicros(spec.model, prompt.length + 4_000, spec.maxTokens) <= left;
+    return worstCaseMicros(spec.model, prompt.length + toolChars + 4_000, spec.maxTokens) <= left;
   };
   let index = TIERS.indexOf(input.tier);
   while (index >= 0 && !affordable(TIERS[index], budget.leftMicros)) index--;
@@ -493,7 +494,15 @@ export async function ask(deps: Deps, input: AskInput): Promise<AskResult> {
       const { leftMicros } = await getBudget(db, env, today);
       return affordable(next, leftMicros) ? null : "not enough budget left";
     };
-    const outcome = await runRung(deps, rung(env, tier), currentPrompt, state, input, canEscalate);
+    const outcome = await runRung(
+      deps,
+      rung(env, tier),
+      currentPrompt,
+      tools,
+      state,
+      input,
+      canEscalate,
+    );
     if (outcome.kind === "answer") return done(outcome.text, outcome.status, tier);
 
     // A fresh conversation on the next rung, told why and what is already done.
