@@ -111,8 +111,8 @@ export class BrainAgent extends Agent<Env, BrainState> {
   }
 
   /** RPC from the Worker's cron: digest, weekly review, and the booking check. */
-  async scheduledRun(deadline: number) {
-    await runScheduled(await this.deps(), deadline);
+  async scheduledRun() {
+    await runScheduled(await this.deps());
   }
 
   // --- Owner-only RPC for a connected client (the Worker checks the session first) ---

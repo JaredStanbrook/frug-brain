@@ -131,13 +131,16 @@ export async function bookingCheck(deps: Deps, deadline: number): Promise<string
   return `Bookings\n${result.answer}${waiting ? `\n${waiting} waiting for approval: send "approvals".` : ""}`;
 }
 
-export async function runScheduled(deps: Deps, deadline: number) {
+/** Each model step of the cron gets its own minute, so a slow booking check can't starve the review. */
+const STEP_MS = 60_000;
+
+export async function runScheduled(deps: Deps) {
   const { db, env, now } = deps;
   const cfg = config(env);
   const today = localDate(cfg.timezone, now);
-  const parts = [await dailyDigest(deps), await bookingCheck(deps, deadline)];
+  const parts = [await dailyDigest(deps), await bookingCheck(deps, Date.now() + STEP_MS)];
   if (weekday(today) === 0) {
-    const review = await weeklyReview(deps, deadline);
+    const review = await weeklyReview(deps, Date.now() + STEP_MS);
     if (review) parts.push(`Weekly review\n\n${review}`);
   }
   const text = parts.filter(Boolean).join("\n\n");

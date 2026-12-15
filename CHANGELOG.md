@@ -6,6 +6,10 @@
   the budget's worst case now counts the tool list, so many business tools can't overshoot
   a cap; a message that fails mid-way still gets a reply and doesn't stop the rest of a
   WhatsApp batch; email subjects accept every command prefix the router knows.
+- Login lockout is per client address (migration `0002`), so a stranger's wrong guesses no
+  longer lock the owner out; old failures are pruned. Use a strong `OWNER_PASSWORD`.
+- The morning cron gives the booking check and the Sunday review a minute each, so a slow
+  booking check can't silently drop the review.
 
 - BrainAgent (Cloudflare Agents SDK): every message and the cron now run in one Durable Object,
   which holds an MCP connection to frug-template's `/mcp` (OAuth tokens in its SQLite).

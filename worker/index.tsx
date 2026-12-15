@@ -151,7 +151,8 @@ app.get("/login", (c) =>
 
 app.post("/login", async (c) => {
   const configured = authConfigured(c.env);
-  if (await lockedOut(c.env.DB)) {
+  const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+  if (await lockedOut(c.env.DB, ip)) {
     return page(
       c,
       "Log in",
@@ -160,7 +161,7 @@ app.post("/login", async (c) => {
     );
   }
   const { password } = await c.req.parseBody();
-  if (typeof password !== "string" || !(await checkPassword(c.env.DB, c.env, password))) {
+  if (typeof password !== "string" || !(await checkPassword(c.env.DB, c.env, password, ip))) {
     return page(
       c,
       "Log in",
@@ -430,11 +431,10 @@ export default {
   },
 
   async scheduled(_controller, env, ctx) {
-    const deadline = Date.now() + 60_000;
     ctx.waitUntil(
       (async () => {
         const agent = await brain(env);
-        await (agent ? agent.scheduledRun(deadline) : runScheduled(deps(env), deadline));
+        await (agent ? agent.scheduledRun() : runScheduled(deps(env)));
       })(),
     );
   },

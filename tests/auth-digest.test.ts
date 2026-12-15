@@ -18,12 +18,17 @@ describe("owner session", () => {
     expect(await validSession(env, undefined, now)).toBe(false);
   });
 
-  it("locks out after five wrong passwords", async () => {
+  it("locks out an address after five wrong passwords, not everyone", async () => {
     const env = makeEnv();
-    expect(await checkPassword(env.DB, env, "correct horse")).toBe(true);
-    for (let i = 0; i < 5; i++) expect(await checkPassword(env.DB, env, "guess")).toBe(false);
-    expect(await lockedOut(env.DB)).toBe(true);
-    expect(await checkPassword(env.DB, { ...env, OWNER_PASSWORD: undefined }, "")).toBe(false);
+    expect(await checkPassword(env.DB, env, "correct horse", "1.1.1.1")).toBe(true);
+    for (let i = 0; i < 5; i++)
+      expect(await checkPassword(env.DB, env, "guess", "6.6.6.6")).toBe(false);
+    expect(await lockedOut(env.DB, "6.6.6.6")).toBe(true);
+    expect(await lockedOut(env.DB, "1.1.1.1")).toBe(false);
+    expect(await lockedOut(env.DB, "6.6.6.6", Date.now() + 16 * 60_000)).toBe(false);
+    expect(await checkPassword(env.DB, { ...env, OWNER_PASSWORD: undefined }, "", "1.1.1.1")).toBe(
+      false,
+    );
   });
 });
 

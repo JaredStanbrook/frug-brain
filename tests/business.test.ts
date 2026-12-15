@@ -1,5 +1,5 @@
 import { MCPAuthorizationRequiredError } from "agents/mcp/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ask } from "../worker/agent";
 import {
   approvalLine,
@@ -13,7 +13,8 @@ import {
   type Host,
   type McpTool,
 } from "../worker/business";
-import { bookingCheck } from "../worker/digest";
+import { saveNote } from "../worker/brain";
+import { bookingCheck, runScheduled } from "../worker/digest";
 import type { AppEnv } from "../worker/env";
 import { handleInbound } from "../worker/inbox";
 import { route } from "../worker/rules";
@@ -438,5 +439,26 @@ describe("business: the scheduled booking check", () => {
       'Bookings\nm1 Sue\n1 waiting for approval: send "approvals".',
     );
     expect(host.calls).toEqual([]);
+  });
+
+  it("gives the Sunday review its own time after a slow booking check", async () => {
+    const env = bizEnv({ BOOKING_CHECK: "cheap", WEEKLY_REVIEW: "cheap" });
+    await saveNote(env.DB, { kind: "journal", body: "ran 5k", source: "web" });
+    const sunday = new Date("2026-12-13T09:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: sunday });
+    try {
+      const llm = fakeLlm(() => {
+        vi.setSystemTime(Date.now() + 58_000); // the booking check takes almost a minute
+        return text("No bookings tomorrow.")();
+      }, text("Good week."));
+      await runScheduled({ ...deps(env, llm, sunday), business: new Business(fakeHost(), env) });
+      expect(llm.calls).toHaveLength(2);
+      const review = await env.DB.prepare(
+        "SELECT status FROM runs WHERE question = 'weekly review'",
+      ).first<{ status: string }>();
+      expect(review?.status).toBe("ok");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
